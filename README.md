@@ -73,6 +73,22 @@ Files:
     match byte for byte. `--write-witness` regenerates it.
   - Line endings don't matter: the checker accepts CRLF copies.
 
+### Why α(G) ≥ 33: an explicit independent set
+
+Take I = {(x, y, j) : y ∈ Y_j(x)}, with the sets below. It has 15 points
+in layer 0 and 18 in layer 1, 33 in all. You can check by hand that no two
+are adjacent. (This set comes from an independent outside review.)
+
+| x | Y_0(x) (layer 0) | Y_1(x) (layer 1) |
+|---:|:---|:---|
+| 0 | {2, 5} | {1, 4} |
+| 1 | {0, 3} | {1, 2, 4, 5, 6} |
+| 2 | {1, 4, 6} | {5} |
+| 3 | {2, 5} | ∅ |
+| 4 | {0, 3} | {1, 2, 4, 5, 6} |
+| 5 | {2} | {0, 1, 4, 5} |
+| 6 | {1, 4, 6} | {5} |
+
 ### Why α(G) ≤ 33
 
 We know no short human proof. Averaging over local windows gives only
