@@ -66,8 +66,13 @@ WHAT IS CHECKED (exact integer arithmetic throughout)
        back by g^-1, avoids F.
      - As a symmetry-free cross-check, 20,000 random F are also checked
        directly.
-  The certificate is untrusted input: a wrong or missing set makes the check
-  FAIL, never pass.
+  The certificate is untrusted input. Every set in it is re-checked, so a
+  bad certificate can only make the check fail, never pass wrongly. (A
+  certificate with sets removed may still pass, if the remaining sets still
+  cover every F.)
+
+  Run with plain `python3`, not `python3 -O`: the checks use assert, and the
+  program refuses to run when asserts are disabled.
 """
 import hashlib
 import itertools
@@ -78,6 +83,10 @@ import time
 from pathlib import Path
 
 T0 = time.time()
+
+
+class LargeIndependentSet(Exception):
+    """Raised by alpha_upper when an independent set of the target size exists."""
 
 
 def say(msg):
@@ -221,7 +230,7 @@ def check_layer1_coordinates():
 
 
 def alpha_upper(target=34):
-    """Prove alpha(G) < target by steps 3(a)-(d); raise AssertionError if a set of size target exists."""
+    """Prove alpha(G) < target by steps 3(a)-(d); raise LargeIndependentSet if a set of size target exists."""
     half = (target + 1) // 2      # step (a): one layer holds >= half points
     assert half > 14              # step (b) needs half > 2 * 7
     check_layer1_coordinates()
@@ -251,7 +260,7 @@ def alpha_upper(target=34):
                     dp_calls += 1
                     memo[free] = grid_alpha_exact(free)
                 if memo[free] >= need:
-                    raise AssertionError(f"independent set of size {size + memo[free]} exists: {rows}")
+                    raise LargeIndependentSet(f"independent set of size {size + memo[free]} exists: {rows}")
             return
         if size + 3 * (7 - y) < half:
             return
@@ -307,10 +316,19 @@ def deletion_check(family, anchors):
     return checked, None
 
 
+def endpoint_mask(F):
+    """Bitmask of V(F); bitwise OR, because edges of F may share endpoints."""
+    VF = 0
+    for e in F:
+        p, q = EDGES[e]
+        VF |= (1 << p) | (1 << q)
+    return VF
+
+
 def random_check(family, trials, rng):
     for _ in range(trials):
         F = rng.sample(range(len(EDGES)), 4)
-        VF = sum((1 << p) | (1 << q) for p, q in (EDGES[e] for e in F))
+        VF = endpoint_mask(F)
         if not any(not m & VF for m in family):
             return F
     return None
@@ -352,10 +370,9 @@ def selftest(group, anchors, family, seeds):
     try:
         alpha_upper(33)
         raise SystemExit("control failed: alpha enumeration did not find a 33-set")
-    except AssertionError as exc:
+    except LargeIndependentSet as exc:
         say(f"  alpha enumeration asked to exclude 33 -> finds one, as required ({str(exc)[:45]}...)")
-    # 5. the exact grid DP (the heart of step 3) against brute force
-    # 3. the exact grid DP agrees with brute force on random small cases
+    # 5. the exact grid DP (the heart of step 3) agrees with brute force on random small cases
     for _ in range(300):
         rows = tuple(rng.getrandbits(7) & rng.getrandbits(7) for _ in range(7))
         cells = [(u, v) for v in range(7) for u in range(7) if (rows[v] >> u) & 1]
@@ -370,9 +387,15 @@ def selftest(group, anchors, family, seeds):
         assert grid_alpha_exact(rows) == best, ("grid DP disagrees with brute force", rows)
     assert grid_alpha_exact((127,) * 7) == 21
     say("  grid DP == brute force on random free-cell sets; alpha(C7 x C7) = 21")
+    # 6. endpoint masks of edge sets with shared endpoints (regression test)
+    star0 = [EDGES.index((min(0, q), max(0, q))) for q in ADJ[0][:4]]
+    assert popcount(endpoint_mask(star0)) == 5, "endpoint mask wrong for edges sharing a vertex"
+    say("  endpoint mask of 4 edges at one vertex has 5 vertices, as required")
 
 
 def main():
+    if not __debug__:
+        sys.exit("refusing to run under python -O: the checks use assert")
     args = sys.argv[1:]
     col = check_basic()
     say("G: 98 vertices, 245 edges, simple, 5-regular; proper 5-edge-colouring checked")
@@ -383,7 +406,9 @@ def main():
         Path(out).write_bytes(wbytes)          # bytes: no newline translation on any OS
         say(f"wrote {out}, sha256 {wsha}")
     shipped = Path(__file__).with_name("torus7-hypergraph.json")
-    if shipped.exists():
+    if not shipped.exists():
+        say(f"note: {shipped.name} not found next to the checker; skipping the byte comparison")
+    else:
         got = shipped.read_bytes().replace(b"\r\n", b"\n")   # tolerate CRLF from a Windows checkout
         if got != wbytes:
             sys.exit(f"FAIL: {shipped.name} differs from the hypergraph built here (expected sha256 {wsha})")

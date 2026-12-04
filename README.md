@@ -8,7 +8,18 @@ from it. It is already known to fail at:
 - r = 3 (CHM; Abiad–Garbe–Povill–Spiegel, arXiv:2506.21286);
 - r = 4 (AGPS).
 
-**Claim.** It fails at r = 5.
+**Claim.** It fails at r = 5. In the example below, every set of 4
+vertices leaves ν unchanged, while deleting the 5 vertices of any one
+hyperedge lowers it (a surviving maximum matching could be extended by that
+edge). So the least number of vertices that lowers ν is exactly 5.
+
+**Formally verified.** The statement `¬ LovaszConjecture 5` is proved in
+Lean 4 + Mathlib in [`lean/`](lean/):
+- no `sorry` and no `native_decide`;
+- `#print axioms` shows only `propext`, `Classical.choice`, `Quot.sound`.
+
+The definitions, in `lean/Lovasz5/Statement.lean`, follow CHM Conj. 1.2
+and are short enough to audit on their own.
 
 **What this does not refute.** CHM also propose a weaker form (their
 Conjecture 4.3): for some 1 ≤ k ≤ r − 1, deleting some k(r − 1) vertices
@@ -33,6 +44,13 @@ edges are:
 - in layer 1, the steps ±(2, 2) and ±(2, −2).
 
 G is 5-regular and has a proper 5-edge-colouring (explicit in the checker).
+
+In the framework of Abiad–Garbe–Povill–Spiegel, G is the permutation graph
+P(C7 □ C7, T) with T(x, y) = (2x + 2y, 2x − 2y): two copies of the 7 × 7
+torus grid joined by the matching x ↔ T(x) (AGPS, Definition 15). AGPS
+already proposed permutation graphs as candidates for higher r (their
+Remark 17). What is new here is this particular T and the proof that its
+line hypergraph is a counterexample.
 Take H to be its line hypergraph:
 - the vertices of H are the edges of G, split into 5 parts by colour;
 - each vertex of G gives one hyperedge, made of its 5 incident edges.
@@ -57,20 +75,26 @@ python3 check_torus7.py --selftest   # also runs negative controls (+2 s)
 - a one-seed certificate;
 - a family that cannot avoid some edge;
 - a non-independent seed.
-It must also find a 33-set when asked to rule one out, and its dynamic
-programme must agree with brute force on random cases.
+It must also:
+- find a 33-set when asked to rule one out;
+- agree with brute force in its dynamic programme on random cases;
+- compute correct endpoint masks for edges that share a vertex.
+
+It refuses to run under `python -O`, which would strip its asserts.
 
 Files:
 - `check_torus7.py`: the checker. Its docstring gives the complete
   argument.
 - `torus7-seeds.json`: the certificate. It holds 92 independent 33-sets;
   their images under the graph's symmetries cover every 4-edge deletion.
-  The checker re-checks every set, so a wrong certificate can only make it
-  fail.
+  The checker re-checks every set, so a bad certificate can only make it
+  fail, never pass wrongly. Success certifies that the expanded family
+  covers every deletion; it does not mean every seed is needed.
 - `torus7-hypergraph.json`: the hypergraph itself, as a list of 98
   five-tuples (sha256 `9c84ba93…fc4f3c3b`).
-  - The checker rebuilds it from the description and requires the file to
-    match byte for byte. `--write-witness` regenerates it.
+  - The checker rebuilds it from the description. When the file sits next
+    to the checker, as it does in this repo, the checker requires the two
+    to match byte for byte. `--write-witness` regenerates it.
   - Line endings don't matter: the checker accepts CRLF copies.
 
 ### Why α(G) ≥ 33: an explicit independent set
@@ -109,16 +133,21 @@ argument:
 
 ### Why every 4-edge deletion keeps α = 33
 
-G has 784 automorphisms, all verified. Up to symmetry, every set F of 4
-edges contains one of 2 representative edges. For each of the 7.2 million
-such F, the checker finds a certificate set that avoids all endpoints of
-F. As a symmetry-free cross-check, it also tests 20,000 random F directly.
+The checker uses 784 explicit automorphisms of G, each verified edge by
+edge. Under them the edges fall into 2 orbits, the 49 rungs and the 196
+in-layer edges, so every set F of 4 edges can be moved to one containing a
+fixed representative.
+
+For each of the 2 · C(244, 3) = 4,782,888 anchored choices, the checker
+finds a certificate set avoiding all endpoints of F. As a symmetry-free
+cross-check, it also tests 20,000 random F directly.
 
 ## How it was found and checked
 
-- **Found by** an AI search, GPT-6.2 Astra via Codex, over Cayley graphs of
-  all groups of even order up to 120. As a Cayley graph, G is on
-  C7 × D14.
+- **Found by** an AI search, GPT-6.2 Astra via Codex, among 5-regular
+  Cayley graphs of groups of even order up to 120. This was a heuristic
+  screen, not a complete census of 5-regular graphs, and makes no minimality
+  claim. As a Cayley graph, G is on C7 × D14 (D14 of order 14).
 - **Checked by:**
   - two verifiers written blind to each other by different model families
     (Claude Opus and GPT-6.2 Astra), working on the raw hypergraph;
@@ -128,13 +157,20 @@ F. As a symmetry-free cross-check, it also tests 20,000 random F directly.
   - a blind adversarial review by a separate Claude Opus agent. It was not
     shown the search code or the verifiers, and its verdict is CONFIRMED;
     it wrote two checkers of its own (Python, and C enumerating all 146 M
-    sets without symmetry).
+    sets without symmetry);
+  - a referee-style review by a fresh GPT-6.2 Astra session, which saw
+    only this bundle and the papers. It also CONFIRMED the result and
+    checked all 146 M sets without symmetry. It found a bug in this
+    checker's random cross-check: endpoint masks were added instead of
+    OR-ed. That bug is now fixed; the exhaustive check was not affected.
 - **The exact file `torus7-hypergraph.json`:** both blind verifiers return
   VIOLATED with ν = 33.
-- **Lean:** not yet formalised.
+- **Lean:** proved, see [`lean/`](lean/).
 
-A second, unrelated example exists: a 132-vertex arc-transitive coset graph
-of PSL(2,11), with ν = 45.
+The same search also reported a second, unrelated example: a 132-vertex
+arc-transitive coset graph of PSL(2,11), with ν = 45. Both blind verifiers
+confirmed it, but its data and checker are not in this repository yet, so
+nothing here verifies it.
 
 ## Common objections
 
